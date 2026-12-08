@@ -55,10 +55,12 @@ export function parseSapMaster(tables: ParsedTable[]): SapMasterResult | null {
         aun: col('aun', 'alt unit', 'alternative unit', 'meinh', 'aun measure'),
       };
       // fichier de désignations SAP seules (Material + Material description, sans quantité ni poids)
-      if (c.mat >= 0 && c.desc >= 0 && c.gross < 0 && c.len < 0 && c.qty < 0) {
+      // (« PN » / « Part number » accepté ici seulement : fichier à deux colonnes)
+      const matD = c.mat >= 0 ? c.mat : col('pn', 'part number', 'p n');
+      if (matD >= 0 && c.desc >= 0 && c.gross < 0 && c.len < 0 && c.qty < 0) {
         const designations = t.rows
           .slice(hr + 1)
-          .map((r) => [(r[c.mat] ?? '').trim(), (r[c.desc] ?? '').trim()])
+          .map((r) => [(r[matD] ?? '').trim(), (r[c.desc] ?? '').trim()])
           .filter(([code, d]) => /^[A-Z0-9-]{5,}$/i.test(code) && d)
           .map(([code, d]) => descItem(code, d));
         if (designations.length) return { items: [], skipped: [], rejected: [], warnings: [], designations };

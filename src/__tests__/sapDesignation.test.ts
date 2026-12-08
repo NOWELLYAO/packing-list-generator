@@ -16,6 +16,10 @@ describe('désignation SAP prioritaire', () => {
     expect(r.catalog[0].descSap).toBe(true);
     expect(r.catalog[0].length).toBe(162); // emballage inchangé
   });
+  it('accepte un fichier PN / Désignation', () => {
+    const m = parseSapMaster([{ name: 's', rows: [['PN', 'Désignation'], ['96122015', 'CR32-5 A-F-A-E-HQQE']] }] as never)!;
+    expect(mergeCatalog([base({})], m.designations).catalog[0].description).toBe('CR32-5 A-F-A-E-HQQE');
+  });
   it("n'ajoute pas d'article sans emballage", () => {
     const m = parseSapMaster([{ name: 's', rows: [['Material', 'Material description'], ['99999999', 'NOUVEL ARTICLE']] }] as never)!;
     expect(mergeCatalog([base({})], m.designations).catalog).toHaveLength(1);

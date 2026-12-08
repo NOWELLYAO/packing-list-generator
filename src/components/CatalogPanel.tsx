@@ -79,7 +79,7 @@ export default function CatalogPanel({ catalog, setCatalog, toast }: Props) {
   // liste à extraire de SAP (Material + Material description), réimportable telle quelle
   const exportNoSap = () => {
     const esc = (v: string) => `"${v.replace(/"/g, '""')}"`;
-    const csv = ['Material;Material description;Désignation actuelle', ...noSap.map((c) => [c.code, '', c.description].map(esc).join(';'))].join('\r\n');
+    const csv = ['PN;Désignation', ...noSap.map((c) => c.pn || c.code).sort().map((pn) => [pn, ''].map(esc).join(';'))].join('\r\n');
     download(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' }), 'designations_SAP_a_completer.csv');
   };
   const withVariants = useMemo(() => catalog.filter((c) => (c.variants?.length ?? 0) > 1).length, [catalog]);
@@ -326,8 +326,7 @@ export default function CatalogPanel({ catalog, setCatalog, toast }: Props) {
           )}
           {filter === 'nosap' && (
             <p className="hint">
-              Ces désignations viennent des PL (souvent tronquées). Importez un extrait SAP (colonnes « Material » et « Material
-              description ») pour les remplacer : la désignation SAP fait foi.{' '}
+              Ces désignations viennent des PL (souvent tronquées). Importez un extrait SAP (colonnes « PN » et « Désignation ») pour les remplacer : la désignation SAP fait foi.{' '}
               <button className="link-btn" onClick={exportNoSap}>
                 Télécharger la liste des codes
               </button>
