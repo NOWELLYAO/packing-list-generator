@@ -34,4 +34,13 @@ describe('désignation SAP prioritaire', () => {
     const sap = base({ description: 'CR32-5 A-F-A-E-HQQE', descSap: true });
     expect(mergeCatalog([prev], [sap]).catalog[0].description).toBe('CR32-5 A-F-A-E-HQQE');
   });
+  it('restaure le zéro de tête et lit les dimensions en DM', () => {
+    const m = parseSapMaster([{ name: 's', rows: [
+      ['Material', 'Description', 'Gross Weight', 'Net Weight', 'Length', 'Width', 'Height', 'Unit'],
+      ['5101952', 'SP5A-52', '62', '55', '2100', '210', '220', 'MM'],
+      ['96109562', 'TP 125-420', '482', '434', '12', '10', '15', 'DM'],
+    ] }] as never)!;
+    expect(m.items.map((i) => i.code)).toEqual(['05101952', '96109562']);
+    expect([m.items[1].length, m.items[1].width, m.items[1].height]).toEqual([120, 100, 150]);
+  });
 });

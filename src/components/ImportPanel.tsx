@@ -1,7 +1,7 @@
 import { dimsText } from '../lib/i18n';
 import { useMemo, useRef, useState } from 'react';
 import type { CatalogItem, DimUnit, FieldKey, ImportDraft, WeightBasis } from '../types';
-import { detectHeaderRow, detectMapping, FIELD_LABELS, FIELD_ORDER } from '../lib/detect';
+import { detectHeaderRow, detectMapping, FIELD_LABELS, FIELD_ORDER, norm } from '../lib/detect';
 import { readAnyFile } from '../lib/readFiles';
 import { bestObservations, sapToCatalog } from '../lib/sapPackingList';
 import { parseSapMaster } from '../lib/sapMaster';
@@ -66,6 +66,9 @@ export default function ImportPanel({ onImport, getCatalog, onAccuracy, onRetag 
   const [busy, setBusy] = useState<string | false>(false);
   const [log, setLog] = useState<LogEntry[]>([]);
   const [dragOver, setDragOver] = useState(false);
+  // fiches SAP : n'ajouter que les articles absents (les existants ne reçoivent que la désignation SAP)
+  const [sapOnlyNew, setSapOnlyNew] = useState(false);
+  const onlyNewRef = useRef(false);
 
   const openFile = async (file: File) => {
     setBusy(`Lecture de ${file.name}…`);
@@ -108,13 +111,24 @@ export default function ImportPanel({ onImport, getCatalog, onAccuracy, onRetag 
           next();
           return;
         }
-        const r = onImport([...master.items, ...master.designations], file.name);
         const extra = [
           master.skipped.length ? `sans dimensions, ignorés : ${master.skipped.join(', ')}` : '',
           master.rejected.length ? `valeurs SAP impossibles, ignorées : ${master.rejected.join(', ')}` : '',
           ...master.warnings,
         ].filter(Boolean);
-        setLog((l) => [{ text: `✅ ${file.name} (fiches article SAP) : ${master.items.length} articles → ${r.added} nouveaux, ${r.updated} complétés${extra.length ? ` ⚠️ ${extra.join(' ; ')}` : ''}` }, ...l]);
+        let incoming = [...master.items, ...master.designations];
+        let kept = 0;
+        if (onlyNewRef.current) {
+          const known = new Set(getCatalog().flatMap((c) => [norm(c.code), norm(c.pn)]).filter(Boolean));
+          incoming = incoming.map((it) => {
+            if (it.descOnly || !known.has(norm(it.code))) return it;
+            kept++;
+            return { ...it, descOnly: true, descSap: true, variants: [] } as CatalogItem;
+          });
+        }
+        const r = onImport(incoming, file.name);
+        if (kept) extra.unshift(`${kept} article(s) déjà dans la base : emballage conservé, désignation SAP reprise`);
+        setLog((l) => [{ text: `✅ ${file.name} (fiches article SAP) : ${master.items.length} articles → ${r.added} nouveaux, ${r.updated} ${onlyNewRef.current ? 'mis à jour' : 'complétés'}${extra.length ? ` ⚠️ ${extra.join(' ; ')}` : ''}` }, ...l]);
         next();
         return;
       }
@@ -209,6 +223,19 @@ export default function ImportPanel({ onImport, getCatalog, onAccuracy, onRetag 
         <span className="drop-icon">⤓</span>
         <strong>Déposez vos PL ici</strong>
         <span>ou touchez pour choisir — plusieurs fichiers possibles</span>
+      </label>
+
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={sapOnlyNew}
+          onChange={(e) => {
+            onlyNewRef.current = e.target.checked;
+            setSapOnlyNew(e.target.checked);
+          }}
+        /> Fichier d'articles SAP :
+        ajouter uniquement les articles absents de la base (les articles existants gardent leur emballage et reçoivent la
+        désignation SAP)
       </label>
 
       {busy && <p className="busy">⏳ {busy}</p>}

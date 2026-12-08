@@ -21,6 +21,11 @@ export interface SapMasterResult {
   designations: CatalogItem[];
 }
 
+const sapCode = (v: string | undefined) => {
+  const s = (v ?? '').trim();
+  return /^\d{7}$/.test(s) ? '0' + s : s;
+};
+
 const descItem = (code: string, desc: string): CatalogItem =>
   ({ id: uid(), code, pn: code, description: desc, descSap: true, descOnly: true, variants: [] }) as unknown as CatalogItem;
 
@@ -60,7 +65,7 @@ export function parseSapMaster(tables: ParsedTable[]): SapMasterResult | null {
       if (matD >= 0 && c.desc >= 0 && c.gross < 0 && c.len < 0 && c.qty < 0) {
         const designations = t.rows
           .slice(hr + 1)
-          .map((r) => [(r[matD] ?? '').trim(), (r[c.desc] ?? '').trim()])
+          .map((r) => [sapCode(r[matD]), (r[c.desc] ?? '').trim()])
           .filter(([code, d]) => /^[A-Z0-9-]{5,}$/i.test(code) && d)
           .map(([code, d]) => descItem(code, d));
         if (designations.length) return { items: [], skipped: [], rejected: [], warnings: [], designations };
@@ -73,13 +78,14 @@ export function parseSapMaster(tables: ParsedTable[]): SapMasterResult | null {
       const warnings: string[] = [];
       const designations: CatalogItem[] = [];
       for (const r of t.rows.slice(hr + 1)) {
-        const code = (r[c.mat] ?? '').trim();
+        // numéro Grundfos à 8 caractères : zéro de tête perdu par Excel (5101952 → 05101952)
+        const code = sapCode(r[c.mat]);
         if (!/^[A-Z0-9-]{5,}$/i.test(code)) continue;
         const desc = c.desc >= 0 ? (r[c.desc] ?? '').trim() : '';
         const aun = c.aun >= 0 ? (r[c.aun] ?? '').trim().toUpperCase() : '';
         if (aun === 'PL' || /layer|couche/i.test(r.join(' '))) continue; // une couche de palette n'est pas un colis
         const du = c.dunit >= 0 ? (r[c.dunit] ?? '').trim().toUpperCase() : 'MM';
-        const k = du === 'CM' ? 1 : du === 'M' ? 100 : 0.1;
+        const k = du === 'CM' ? 1 : du === 'M' ? 100 : du === 'DM' ? 10 : 0.1;
         let [L, W, H] = [num(r[c.len]), num(r[c.wid]), num(r[c.hei])].map((x) => x * k);
         // volume SAP (unité propre) : sert à repérer une unité de dimensions mal saisie (MM au lieu de CM…)
         const vs = c.vol >= 0 ? num(r[c.vol]) * (VOL_UNIT[(c.vunit >= 0 ? r[c.vunit] ?? '' : 'CDM').trim().toUpperCase()] ?? 0) : 0;
