@@ -948,3 +948,31 @@ export function exportRequestTemplate() {
   XLSX.utils.book_append_sheet(wb, ws, 'Articles');
   XLSX.writeFile(wb, 'modele_saisie_articles.xlsx');
 }
+
+/** Liste PN / Désignation à compléter depuis SAP, réimportable telle quelle */
+export async function exportDesignationsXlsx(pns: string[]) {
+  const ExcelJS = (await import('exceljs')).default;
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet('Désignations SAP', { views: [{ state: 'frozen', ySplit: 1 }] });
+  ws.columns = [
+    { header: 'PN', key: 'pn', width: 14 },
+    { header: 'Désignation', key: 'd', width: 60 },
+  ];
+  const border = { style: 'thin' as const, color: { argb: 'FFBFBFBF' } };
+  const all = { top: border, left: border, bottom: border, right: border };
+  pns.forEach((pn) => ws.addRow({ pn, d: '' }));
+  ws.eachRow((row, i) => {
+    row.height = i === 1 ? 22 : 18;
+    row.eachCell({ includeEmpty: true }, (cell, col) => {
+      cell.font = i === 1 ? { name: 'Arial', size: 11, bold: true, color: { argb: 'FFFFFFFF' } } : { name: 'Arial', size: 11 };
+      cell.numFmt = '@';
+      cell.border = all;
+      cell.alignment = { vertical: 'middle', horizontal: i === 1 || col === 1 ? 'center' : 'left' };
+      if (i === 1) cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1F4E79' } };
+      else if (i % 2 === 0) cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF2F6FA' } };
+    });
+  });
+  ws.autoFilter = { from: 'A1', to: `B${pns.length + 1}` };
+  const buf = await wb.xlsx.writeBuffer();
+  download(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), 'designations_SAP.xlsx');
+}

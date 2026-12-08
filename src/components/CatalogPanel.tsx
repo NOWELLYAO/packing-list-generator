@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import type { CatalogItem } from '../types';
 import { norm } from '../lib/detect';
-import { download, exportCatalogXlsx } from '../lib/exporters';
+import { exportCatalogXlsx, exportDesignationsXlsx } from '../lib/exporters';
 import { hasSapDesignation } from '../lib/variants';
 import { mergeCatalog, uid } from '../lib/normalize';
 import ItemEditor from './ItemEditor';
@@ -77,11 +77,7 @@ export default function CatalogPanel({ catalog, setCatalog, toast }: Props) {
   const errorsCount = useMemo(() => catalog.filter(hasError).length, [catalog]);
   const noSap = useMemo(() => catalog.filter((c) => !hasSapDesignation(c)), [catalog]);
   // liste à extraire de SAP (Material + Material description), réimportable telle quelle
-  const exportNoSap = () => {
-    const esc = (v: string) => `"${v.replace(/"/g, '""')}"`;
-    const csv = ['PN;Désignation', ...noSap.map((c) => c.pn || c.code).sort().map((pn) => [pn, ''].map(esc).join(';'))].join('\r\n');
-    download(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' }), 'designations_SAP_a_completer.csv');
-  };
+  const exportNoSap = () => void exportDesignationsXlsx([...new Set(noSap.map((c) => c.pn || c.code))].sort());
   const withVariants = useMemo(() => catalog.filter((c) => (c.variants?.length ?? 0) > 1).length, [catalog]);
 
   const clearAll = async () => {
