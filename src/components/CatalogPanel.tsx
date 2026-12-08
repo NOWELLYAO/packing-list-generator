@@ -1,7 +1,8 @@
 import { useMemo, useRef, useState } from 'react';
 import type { CatalogItem } from '../types';
 import { norm } from '../lib/detect';
-import { exportCatalogXlsx } from '../lib/exporters';
+import { download, exportCatalogXlsx } from '../lib/exporters';
+import { hasSapDesignation } from '../lib/variants';
 import { mergeCatalog, uid } from '../lib/normalize';
 import ItemEditor from './ItemEditor';
 import { useCan } from '../lib/access';
@@ -20,7 +21,7 @@ interface Props {
   toast: (msg: string) => void;
 }
 
-type Filter = 'all' | 'health' | 'errors' | 'check' | 'variants';
+type Filter = 'all' | 'health' | 'errors' | 'check' | 'variants' | 'nosap';
 const PAGE = 60;
 
 
@@ -59,7 +60,9 @@ export default function CatalogPanel({ catalog, setCatalog, toast }: Props) {
               ? needsCheck(c)
               : filter === 'variants'
                 ? (c.variants?.length ?? 0) > 1
-                : true,
+                : filter === 'nosap'
+                  ? !hasSapDesignation(c)
+                  : true,
       )
       .filter((c) => {
         if (!tokens.length) return true;
@@ -72,6 +75,13 @@ export default function CatalogPanel({ catalog, setCatalog, toast }: Props) {
   }, [catalog, q, filter, health]);
   const toCheck = useMemo(() => catalog.filter(needsCheck).length, [catalog]);
   const errorsCount = useMemo(() => catalog.filter(hasError).length, [catalog]);
+  const noSap = useMemo(() => catalog.filter((c) => !hasSapDesignation(c)), [catalog]);
+  // liste à extraire de SAP (Material + Material description), réimportable telle quelle
+  const exportNoSap = () => {
+    const esc = (v: string) => `"${v.replace(/"/g, '""')}"`;
+    const csv = ['Material;Material description;Désignation actuelle', ...noSap.map((c) => [c.code, '', c.description].map(esc).join(';'))].join('\r\n');
+    download(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' }), 'designations_SAP_a_completer.csv');
+  };
   const withVariants = useMemo(() => catalog.filter((c) => (c.variants?.length ?? 0) > 1).length, [catalog]);
 
   const clearAll = async () => {
@@ -267,6 +277,7 @@ export default function CatalogPanel({ catalog, setCatalog, toast }: Props) {
               ...(errorsCount ? ([['errors', `Données suspectes (${errorsCount})`]] as [Filter, string][]) : []),
               ['check', `À vérifier (${toCheck})`],
               ['variants', `Multi-emballages (${withVariants})`],
+              ...(noSap.length ? ([['nosap', `Désignation non SAP (${noSap.length})`]] as [Filter, string][]) : []),
             ] as [Filter, string][]
           ).map(([k, label]) => (
             <button
@@ -312,6 +323,15 @@ export default function CatalogPanel({ catalog, setCatalog, toast }: Props) {
             >
               Replier la liste ▴
             </button>
+          )}
+          {filter === 'nosap' && (
+            <p className="hint">
+              Ces désignations viennent des PL (souvent tronquées). Importez un extrait SAP (colonnes « Material » et « Material
+              description ») pour les remplacer : la désignation SAP fait foi.{' '}
+              <button className="link-btn" onClick={exportNoSap}>
+                Télécharger la liste des codes
+              </button>
+            </p>
           )}
           {filtered.slice(0, limit).map((c) => (
             <button key={c.id} className="item-row" onClick={() => setEditing({ item: c, isNew: false })}>

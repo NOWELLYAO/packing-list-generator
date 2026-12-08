@@ -1,7 +1,7 @@
 import type { CatalogItem, ImportOptions, Mapping } from '../types';
 import { norm, unitFromHeader } from './detect';
 import { parseDimensions, parseNumber, round, toCm } from './parseValues';
-import { applyVariant, mergeVariants, preferredVariant, variantsOf } from './variants';
+import { applyVariant, hasSapDesignation, mergeVariants, preferredVariant, variantsOf } from './variants';
 
 export const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 
@@ -227,6 +227,16 @@ export function mergeCatalog(catalog: CatalogItem[], incoming: CatalogItem[]) {
   for (const it of incoming) {
     const k = itemKey(it.code, it.pn);
     const prev = map.get(k);
+    // désignation SAP seule : met à jour un article connu, n'en crée pas (pas d'emballage)
+    if (it.descOnly) {
+      const c = norm(it.code);
+      const prev = map.get(k) ?? [...map.values()].find((x) => norm(x.code) === c || norm(x.pn) === c);
+      if (prev && it.description.trim() && (prev.description !== it.description.trim() || !prev.descSap)) {
+        map.set(itemKey(prev.code, prev.pn), { ...prev, description: it.description.trim(), descSap: true });
+        updated++;
+      }
+      continue;
+    }
     const incomingVariants = (it as { resetManual?: boolean }).resetManual ? [] : variantsOf(it);
     if (!prev) {
       added++;
@@ -239,7 +249,12 @@ export function mergeCatalog(catalog: CatalogItem[], incoming: CatalogItem[]) {
     const text = (a: string, b: string) => (b && b.length >= a.length ? b : a || b);
     const merged: CatalogItem = {
       ...prev,
-      description: text(prev.description, it.description),
+      // SAP fait foi pour la désignation ; sinon la plus complète (les PL tronquent souvent)
+      ...(it.descSap && it.description.trim()
+        ? { description: it.description.trim(), descSap: true }
+        : hasSapDesignation(prev)
+          ? { description: prev.description, descSap: true }
+          : { description: text(prev.description, it.description) }),
       hsCode: it.hsCode || prev.hsCode,
       origin: it.origin || prev.origin,
       unit: prev.unit || it.unit,

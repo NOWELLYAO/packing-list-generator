@@ -17,7 +17,12 @@ export interface SapMasterResult {
   /** lignes aux valeurs impossibles (densité, poids, dimensions) */
   rejected: string[];
   warnings: string[];
+  /** désignations SAP de lignes sans emballage exploitable (ou fichier de désignations seules) */
+  designations: CatalogItem[];
 }
+
+const descItem = (code: string, desc: string): CatalogItem =>
+  ({ id: uid(), code, pn: code, description: desc, descSap: true, descOnly: true, variants: [] }) as unknown as CatalogItem;
 
 const round1 = (n: number) => Math.round(n * 10) / 10;
 /** facteur vers m³ */
@@ -49,11 +54,22 @@ export function parseSapMaster(tables: ParsedTable[]): SapMasterResult | null {
         qty: col('numerator', 'y', 'quantity', 'qty', 'quantite', 'umrez', 'counter'),
         aun: col('aun', 'alt unit', 'alternative unit', 'meinh', 'aun measure'),
       };
+      // fichier de désignations SAP seules (Material + Material description, sans quantité ni poids)
+      if (c.mat >= 0 && c.desc >= 0 && c.gross < 0 && c.len < 0 && c.qty < 0) {
+        const designations = t.rows
+          .slice(hr + 1)
+          .map((r) => [(r[c.mat] ?? '').trim(), (r[c.desc] ?? '').trim()])
+          .filter(([code, d]) => /^[A-Z0-9-]{5,}$/i.test(code) && d)
+          .map(([code, d]) => descItem(code, d));
+        if (designations.length) return { items: [], skipped: [], rejected: [], warnings: [], designations };
+        continue;
+      }
       if (c.mat < 0 || c.gross < 0 || c.len < 0 || c.wid < 0 || c.hei < 0) continue;
       const byCode = new Map<string, CatalogItem>();
       const skipped: string[] = [];
       const rejected: string[] = [];
       const warnings: string[] = [];
+      const designations: CatalogItem[] = [];
       for (const r of t.rows.slice(hr + 1)) {
         const code = (r[c.mat] ?? '').trim();
         if (!/^[A-Z0-9-]{5,}$/i.test(code)) continue;
@@ -81,6 +97,7 @@ export function parseSapMaster(tables: ParsedTable[]): SapMasterResult | null {
         const net = (c.net >= 0 ? num(r[c.net]) : 0) * wk || gross;
         const qty = Math.max(1, Math.round(c.qty >= 0 ? num(r[c.qty]) : aun === 'PAL' ? 0 : 1) || 1);
         if (!(L > 0 && W > 0 && H > 0) || !(gross > 0)) {
+          if (desc) designations.push(descItem(code, desc));
           skipped.push(`${code} ${desc}`.trim());
           continue;
         }
@@ -93,6 +110,7 @@ export function parseSapMaster(tables: ParsedTable[]): SapMasterResult | null {
           : vol > 0.03 && gross < (0.3 + vol * 8) * 0.5 ? `${gross} kg pour un colis de ${round1(vol * 1000)} dm³`
           : '';
         if (why) {
+          if (desc) designations.push(descItem(code, desc));
           rejected.push(`${code} ${desc} (${why})`.trim());
           continue;
         }
@@ -122,6 +140,7 @@ export function parseSapMaster(tables: ParsedTable[]): SapMasterResult | null {
           code,
           pn: code,
           description: desc,
+          ...(desc ? { descSap: true } : {}),
           unit: 'PCS',
           ...v,
           hsCode: '',
@@ -130,7 +149,9 @@ export function parseSapMaster(tables: ParsedTable[]): SapMasterResult | null {
           variants: [v],
         } as CatalogItem);
       }
-      if (byCode.size || skipped.length) return { items: [...byCode.values()], skipped, rejected, warnings };
+      // une ligne écartée garde sa désignation si une autre ligne du même article a été retenue
+      const ds = designations.filter((d) => !byCode.has(d.code));
+      if (byCode.size || skipped.length || ds.length) return { items: [...byCode.values()], skipped, rejected, warnings, designations: ds };
     }
   }
   return null;

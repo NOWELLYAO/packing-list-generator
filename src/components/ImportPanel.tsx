@@ -100,8 +100,15 @@ export default function ImportPanel({ onImport, getCatalog, onAccuracy, onRetag 
       if (!tables.length) throw new Error(res.ocr ? 'scan illisible' : 'aucune donnée lisible');
       // extraction de fiches article SAP (Material, poids, L × l × H) : import direct, données prioritaires
       const master = res.sap ? null : parseSapMaster(tables);
-      if (master && master.items.length) {
-        const r = onImport(master.items, file.name);
+      if (master && (master.items.length || master.designations.length)) {
+        if (!master.items.length) {
+          const r = onImport(master.designations, file.name);
+          const unknown = master.designations.length - r.updated;
+          setLog((l) => [{ text: `✅ ${file.name} (désignations SAP) : ${r.updated} désignation(s) mise(s) à jour${unknown > 0 ? `, ${unknown} déjà à jour ou article absent de la base` : ''}` }, ...l]);
+          next();
+          return;
+        }
+        const r = onImport([...master.items, ...master.designations], file.name);
         const extra = [
           master.skipped.length ? `sans dimensions, ignorés : ${master.skipped.join(', ')}` : '',
           master.rejected.length ? `valeurs SAP impossibles, ignorées : ${master.rejected.join(', ')}` : '',

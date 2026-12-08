@@ -37,6 +37,10 @@ export interface CatalogItem {
   variants?: PackVariant[];
   /** fiche corrigée à la main : ses valeurs priment sur les variantes */
   manual?: boolean;
+  /** désignation reprise de SAP (prioritaire sur celle, souvent tronquée, des PL) */
+  descSap?: boolean;
+  /** ligne d'import ne portant que la désignation SAP (pas d'emballage) */
+  descOnly?: boolean;
   /** codes des articles avec lesquels Grundfos l'a déjà mis dans un même colis */
   coPacked?: string[];
   /** colis mixte : part du colis occupée par cet article (0–1, au prorata des quantités) */

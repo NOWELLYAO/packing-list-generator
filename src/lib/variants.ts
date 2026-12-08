@@ -10,6 +10,9 @@ import { round } from './parseValues';
 
 /** emballage saisi depuis la fiche article du fabricant (SAP) */
 export const SAP_SOURCE = 'Fiche article fabricant (saisie)';
+/** la désignation vient de SAP (fiche importée depuis SAP, ou article déjà renseigné par une fiche SAP) */
+export const hasSapDesignation = (c: { descSap?: boolean; variants?: { source?: string }[]; description?: string }) =>
+  !!c.description?.trim() && (c.descSap ?? !!c.variants?.some((v) => v.source === SAP_SOURCE));
 
 const sig = (v: Pick<PackVariant, 'qtyPerPackage' | 'length' | 'width' | 'height' | 'volumePerPackage'>) =>
   `${round(v.qtyPerPackage, 3)}|${[v.length, v.width, v.height].map((n) => Math.round(n)).sort((a, b) => b - a).join('x')}|${v.length ? '' : round(v.volumePerPackage, 3)}`;
