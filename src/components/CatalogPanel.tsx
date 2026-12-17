@@ -3,6 +3,8 @@ import type { CatalogItem } from '../types';
 import { norm } from '../lib/detect';
 import { exportCatalogXlsx, exportDesignationsXlsx } from '../lib/exporters';
 import { hasSapDesignation } from '../lib/variants';
+import { isRefItem, refRows, rowItem, useSapRef } from '../lib/sapRef';
+import { uid as newId } from '../lib/normalize';
 import { mergeCatalog, uid } from '../lib/normalize';
 import ItemEditor from './ItemEditor';
 import { useCan } from '../lib/access';
@@ -21,7 +23,7 @@ interface Props {
   toast: (msg: string) => void;
 }
 
-type Filter = 'all' | 'health' | 'errors' | 'check' | 'variants' | 'nosap';
+type Filter = 'all' | 'health' | 'errors' | 'check' | 'variants' | 'nosap' | 'sapref';
 const PAGE = 60;
 
 
@@ -47,8 +49,24 @@ export default function CatalogPanel({ catalog, setCatalog, toast }: Props) {
   const hasMenu = canExport || canBackup || (canRestore && snapshots.length > 0) || canClear;
 
   const health = useMemo(() => catalogHealth(catalog), [catalog]);
+  const ref = useSapRef();
+  // référentiel SAP : articles absents de la base, consultables et ajoutables
+  const refList = useMemo(() => {
+    if (!ref) return [];
+    const known = new Set(catalog.flatMap((c) => [norm(c.code), norm(c.pn)]));
+    return refRows().filter((r) => !known.has(norm(r[0])));
+  }, [catalog, ref]);
   const filtered = useMemo(() => {
     const tokens = norm(q).split(' ').filter(Boolean);
+    const refMatch = () =>
+      refList
+        .filter((r) => {
+          if (!tokens.length) return true;
+          const hay = norm(`${r[0]} ${r[1]}`);
+          return tokens.every((t) => hay.includes(t));
+        })
+        .map(rowItem);
+    if (filter === 'sapref') return refMatch();
     const rank = (c: CatalogItem) => HEALTH_ORDER.indexOf(health.map.get(c.id)?.status ?? 'ok');
     const list = catalog
       .filter((c) =>
@@ -71,8 +89,10 @@ export default function CatalogPanel({ catalog, setCatalog, toast }: Props) {
       })
       .sort((a, b) => String(a.description || a.code || '').localeCompare(String(b.description || b.code || '')));
     // santé : les plus graves d'abord, puis les articles les plus expédiés
-    return filter === 'health' ? list.sort((a, b) => rank(a) - rank(b) || (health.map.get(b.id)?.seen ?? 0) - (health.map.get(a.id)?.seen ?? 0)) : list;
-  }, [catalog, q, filter, health]);
+    if (filter === 'health') return list.sort((a, b) => rank(a) - rank(b) || (health.map.get(b.id)?.seen ?? 0) - (health.map.get(a.id)?.seen ?? 0));
+    // recherche dans « Tous » : la base d'abord, puis le référentiel SAP
+    return filter === 'all' && tokens.length ? [...list, ...refMatch()] : list;
+  }, [catalog, q, filter, health, refList]);
   const toCheck = useMemo(() => catalog.filter(needsCheck).length, [catalog]);
   const errorsCount = useMemo(() => catalog.filter(hasError).length, [catalog]);
   const noSap = useMemo(() => catalog.filter((c) => !hasSapDesignation(c)), [catalog]);
@@ -156,7 +176,7 @@ export default function CatalogPanel({ catalog, setCatalog, toast }: Props) {
         <div>
           <h2>Base d'articles</h2>
           <p className="hint">
-            {catalog.length} articles · {withVariants} avec plusieurs emballages <InfoTip k="variants" /> · {toCheck} à
+            {catalog.length} articles{refList.length ? ` (+ ${refList.length.toLocaleString('fr-FR')} dans le référentiel SAP)` : ''} · {withVariants} avec plusieurs emballages <InfoTip k="variants" /> · {toCheck} à
             vérifier <InfoTip k="toCheck" />
           </p>
         </div>
@@ -274,6 +294,7 @@ export default function CatalogPanel({ catalog, setCatalog, toast }: Props) {
               ['check', `À vérifier (${toCheck})`],
               ['variants', `Multi-emballages (${withVariants})`],
               ...(noSap.length ? ([['nosap', `Désignation non SAP (${noSap.length})`]] as [Filter, string][]) : []),
+              ...(refList.length ? ([['sapref', `Référentiel SAP (${refList.length.toLocaleString('fr-FR')})`]] as [Filter, string][]) : []),
             ] as [Filter, string][]
           ).map(([k, label]) => (
             <button
@@ -305,7 +326,21 @@ export default function CatalogPanel({ catalog, setCatalog, toast }: Props) {
           <button className="btn list-toggle" onClick={() => setOpen(true)}>
             Afficher les {catalog.length.toLocaleString('fr-FR')} articles ▾
           </button>
-        ) : (
+        ) : null
+      )}
+      {catalog.length > 0 && !(open || q.trim() || filter !== 'all') && refList.length > 0 && (
+        <button
+          className="btn list-toggle"
+          onClick={() => {
+            setFilter('sapref');
+            setLimit(PAGE);
+            setOpen(true);
+          }}
+        >
+          Parcourir le référentiel SAP : {refList.length.toLocaleString('fr-FR')} articles ▾
+        </button>
+      )}
+      {catalog.length === 0 || !(open || q.trim() || filter !== 'all') ? null : (
         <div className="item-list">
           {!q.trim() && (
             <button
@@ -328,8 +363,23 @@ export default function CatalogPanel({ catalog, setCatalog, toast }: Props) {
               </button>
             </p>
           )}
+          {filter === 'sapref' && (
+            <p className="hint">
+              Articles de l'extrait SAP qui ne sont pas encore dans la base. Ils sont déjà utilisables dans les PL ; touchez-en un pour
+              le vérifier et l'ajouter à la base.
+            </p>
+          )}
           {filtered.slice(0, limit).map((c) => (
-            <button key={c.id} className="item-row" onClick={() => setEditing({ item: c, isNew: false })}>
+            <button
+              key={c.id}
+              className="item-row"
+              onClick={() =>
+                // fiche du référentiel : ouverte comme un nouvel article, enregistrée dans la base
+                isRefItem(c)
+                  ? setEditing({ item: { ...c, id: newId(), source: 'Référentiel SAP', updatedAt: new Date().toISOString(), fromRef: undefined } as CatalogItem, isNew: true })
+                  : setEditing({ item: c, isNew: false })
+              }
+            >
               <BoxIcon l={c.length} w={c.width} h={c.height} size={38} />
               <div className="item-main">
                 <b>{c.description || '(sans désignation)'}</b>
@@ -351,6 +401,7 @@ export default function CatalogPanel({ catalog, setCatalog, toast }: Props) {
               <div className="item-flags">
                 {(c.variants?.length ?? 0) > 1 && <span className="chip">{c.variants!.length} emb.</span>}
                 {c.manual && <span className="chip chip-accent">manuel</span>}
+                {isRefItem(c) && <span className="chip chip-accent">SAP · hors base</span>}
                 {(() => {
                   const st: HealthStatus = health.map.get(c.id)?.status ?? 'ok';
                   return st !== 'ok' && st !== 'suspect' ? <span className={`chip health-${st}`}>{HEALTH_LABEL[st]}</span> : null;
@@ -372,7 +423,6 @@ export default function CatalogPanel({ catalog, setCatalog, toast }: Props) {
           )}
           {filtered.length === 0 && <p className="hint center">Aucun article ne correspond.</p>}
         </div>
-        )
       )}
 
       {editing && (
