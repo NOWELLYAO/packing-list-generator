@@ -39,19 +39,29 @@ const sorted = (v: PackVariant) => [v.length, v.width, v.height].sort((a, b) => 
 
 export interface FamilyIndex {
   get(key: string): { item: CatalogItem; real: PackVariant; sap?: PackVariant }[];
+  /** envois réels de la famille, toutes quantités : votes par type de colis et palettes observées */
+  shipped(key: string): { votes: Record<PackClass, number>; pallets: PackVariant[] };
 }
 
 /** Envois réels unitaires (1 article par colis) de chaque famille */
 export function buildFamilyIndex(catalog: CatalogItem[]): FamilyIndex {
   const m = new Map<string, { item: CatalogItem; real: PackVariant; sap?: PackVariant }[]>();
+  const sh = new Map<string, { votes: Record<PackClass, number>; pallets: PackVariant[] }>();
   for (const it of catalog) {
     const k = familyKey(it.description);
     if (!k) continue;
     const vs = it.variants ?? [];
+    for (const v of vs.filter(realOwn)) {
+      const e = sh.get(k) ?? { votes: { crate: 0, pallet: 0, carton: 0 }, pallets: [] };
+      const c = packClass(v.packageType);
+      e.votes[c] += v.count || 1;
+      if (c === 'pallet' && Math.max(v.length, v.width) >= 100 && Math.min(v.length, v.width) >= 60) e.pallets.push(v);
+      sh.set(k, e);
+    }
     const sap = vs.find((v) => isSap(v) && v.qtyPerPackage === 1 && hasDims(v));
     for (const real of vs.filter((v) => realOwn(v) && v.qtyPerPackage === 1)) m.set(k, [...(m.get(k) ?? []), { item: it, real, sap }]);
   }
-  return { get: (k) => m.get(k) ?? [] };
+  return { get: (k) => m.get(k) ?? [], shipped: (k) => sh.get(k) ?? { votes: { crate: 0, pallet: 0, carton: 0 }, pallets: [] } };
 }
 
 /**
@@ -78,6 +88,13 @@ export function adaptSapPacking(item: CatalogItem, fam: FamilyIndex, strategy: '
       if (same && packClass(same.packageType) !== 'carton') return [];
       if (same) return [{ ...v, packageType: CLASS_LABEL[packClass(same.packageType)] }];
       if (v.qtyPerPackage !== 1) return [v];
+      // 1 bis) pompe verticale (CR…) en carton étroit, famille expédiée sur palettes : palettisée comme ses semblables
+      // (Grundfos : CR10-5 seule sur PALPLATE 120×80×45, CR10-10 × 2 sur PALPLATE 120×80, CR5-10 × 6…)
+      const pal = palletizeLikeFamily(item, v, fam);
+      if (pal) {
+        note = `${CLASS_LABEL.pallet.toLowerCase()} estimée d'après les envois de la famille ${familyKey(item.description)}`;
+        return [pal];
+      }
       // 2) la famille, à poids comparable
       const peers = fam
         .get(familyKey(item.description))
@@ -115,6 +132,41 @@ export function adaptSapPacking(item: CatalogItem, fam: FamilyIndex, strategy: '
   const res: CatalogItem = { ...applyVariant({ ...item, variants: out }, pref), variants: out };
   if (note && pref.source === SAP_SOURCE && !res.similarFrom) res.similarFrom = note;
   return res;
+}
+
+const VERTICAL = /^\s*CR[A-Z]{0,2}\s?\d/i;
+const PALLET_TARE = 25;
+const MAX_PALLET_H = 125;
+
+/** fiche SAP d'une pompe verticale (carton) → palette Grundfos : unités par couche sur l'empreinte observée, couches jusqu'à 125 cm */
+function palletizeLikeFamily(item: CatalogItem, v: PackVariant, fam: FamilyIndex): PackVariant | null {
+  if (!VERTICAL.test(item.description) || packClass(v.packageType) === 'pallet') return null;
+  const a = Math.max(v.length, v.width);
+  const b = Math.min(v.length, v.width);
+  if (b >= 60 || v.grossWeightPerUnit >= 400) return null;
+  const { votes, pallets } = fam.shipped(familyKey(item.description));
+  if (!pallets.length || votes.pallet <= votes.carton + votes.crate) return null;
+  // empreinte la plus courante de la famille (120 × 80 en général)
+  const fp = new Map<string, number>();
+  for (const p of pallets) {
+    const k = `${Math.max(p.length, p.width)}x${Math.min(p.length, p.width)}`;
+    fp.set(k, (fp.get(k) ?? 0) + (p.count || 1));
+  }
+  const [PL, PW] = [...fp.entries()].sort((x, y) => y[1] - x[1])[0][0].split('x').map(Number);
+  if (a > PL + 5) return null;
+  const perLayer = Math.max(Math.floor(PL / a) * Math.floor(PW / b), Math.floor(PL / b) * Math.floor(PW / a), 1);
+  const layers = Math.max(1, Math.floor((MAX_PALLET_H - 15) / v.height));
+  const cap = perLayer * layers;
+  return {
+    ...v,
+    qtyPerPackage: cap,
+    packageType: 'Palette',
+    length: PL,
+    width: PW,
+    height: Math.round(15 + layers * v.height),
+    volumePerPackage: Math.round(((PL * PW * (15 + layers * v.height)) / 1e6) * 10000) / 10000,
+    grossWeightPerUnit: Math.round((v.grossWeightPerUnit + PALLET_TARE / cap) * 10000) / 10000,
+  };
 }
 
 const tokens2 = (d: string) => d.toUpperCase().replace(/\bPARK\b/g, ' ').replace(/[,;]/g, ' ').trim().split(/\s+/).slice(0, 2).join(' ');
