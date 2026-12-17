@@ -11,6 +11,7 @@ import ArticleSearch from './ArticleSearch';
 import PackingListView from './PackingListView';
 import QuickItemForm from './QuickItemForm';
 import { useCan } from '../lib/access';
+import { useSapRef } from '../lib/sapRef';
 import TransportPanel from './TransportPanel';
 import InfoTip from './InfoTip';
 import LabelsDialog from './LabelsDialog';
@@ -92,8 +93,11 @@ function PackingChip({ pl, code, packing, lang }: { pl: PackingList | null; code
   );
 }
 
-export default function GeneratorPanel({ catalog, setCatalog, settings, setSettings, lines, setLines, consolidate, setConsolidate, onSaved, toast, shareSpace }: Props) {
+export default function GeneratorPanel({ catalog: catalogBase, setCatalog, settings, setSettings, lines, setLines, consolidate, setConsolidate, onSaved, toast, shareSpace }: Props) {
   const can = useCan();
+  // référentiel SAP chargé (ou remplacé) : les lignes et la PL sont recalculées
+  const sapRef = useSapRef();
+  const catalog = useMemo(() => [...catalogBase], [catalogBase, sapRef]); // eslint-disable-line react-hooks/exhaustive-deps
   const canEdit = can('catalogEdit');
   const canExport = can('export');
   const [paste, setPaste] = useState('');

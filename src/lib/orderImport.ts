@@ -2,7 +2,7 @@ import type { CatalogItem } from '../types';
 import { detectHeaderRow, detectMapping } from './detect';
 import { parseNumber } from './parseValues';
 import { modelKey } from './generate';
-import { refItem } from './sapRef';
+import { refItem, refNear, refRows, rowItem } from './sapRef';
 
 /**
  * Bon de commande client (Excel, PDF, photo) → lignes article + quantité.
@@ -55,11 +55,12 @@ function guessQuantity(tokens: string[], codeIdx: number): number | null {
     }
   }
   // prix unitaire puis total en fin de ligne (« 50 HZ  1362,20  2724.40 ») : quantité = total ÷ prix
-  const decs = after.filter((t) => asNumber(t) !== null && /\d[.,]\d{2}$/.test(t)).map((t) => asNumber(t)!);
-  if (decs.length >= 2) {
-    const [p, tot] = decs.slice(-2);
+  // (montants nuls — TVA, frais — ignorés ; on part de la fin de la ligne)
+  const decs = after.filter((t) => asNumber(t) !== null && /\d[.,]\d{2}$/.test(t)).map((t) => asNumber(t)!).filter((n) => n > 0);
+  for (let j = decs.length - 1; j >= 1; j--) {
+    const [p, tot] = [decs[j - 1], decs[j]];
     const q = tot / p;
-    if (p > 0 && q >= 1 && Math.abs(q - Math.round(q)) < 0.001 && q < 100000) return Math.round(q);
+    if (q >= 1 && Math.abs(q - Math.round(q)) < 0.001 && q < 100000) return Math.round(q);
   }
   // prix et total seuls : total ÷ prix entier
   for (let i = 0; i + 1 < nums.length; i++) {
@@ -112,6 +113,13 @@ export function extractOrder(tables: string[][][], catalog: CatalogItem[]): Orde
     if (k.length >= 6) byModel.set(k, byModel.has(k) ? null : it);
   }
 
+  // référentiel SAP : désignations uniques des articles absents de la base
+  const refModel = new Map<string, CatalogItem | null>();
+  for (const r of refRows()) {
+    const k = norm(modelKey(r[1] ?? ''));
+    if (k.length >= 6 && !byModel.has(k)) refModel.set(k, refModel.has(k) ? null : rowItem(r));
+  }
+
   const out: OrderLine[] = [];
   for (const rows0 of tables) {
     const rows = rows0.filter((r) => r.some((c) => c.trim()));
@@ -162,11 +170,24 @@ export function extractOrder(tables: string[][][], catalog: CatalogItem[]): Orde
           }
         }
       }
-      // 2) désignation connue
+      // 1 quater) code du référentiel lu avec un chiffre faux
+      if (!item) {
+        for (let i = 0; i < tokens.length && !item; i++) {
+          const t = norm(tokens[i]);
+          if (t.length < 7 || !/\d{5}/.test(t) || !LOOKS_CODE.test(t)) continue;
+          const r = refNear(t);
+          if (r) {
+            item = r;
+            codeIdx = i;
+            match = 'approx';
+          }
+        }
+      }
+      // 2) désignation connue (base, puis référentiel SAP)
       if (!item) {
         for (let i = 0; i < tokens.length - 1 && !item; i++) {
           const k = norm(tokens[i] + tokens[i + 1]);
-          const hit = byModel.get(k);
+          const hit = byModel.get(k) ?? refModel.get(k);
           if (hit) {
             item = hit;
             codeIdx = i + 1;

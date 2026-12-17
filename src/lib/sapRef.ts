@@ -55,6 +55,24 @@ export function refCandidates(q: string, max = 2000): CatalogItem[] {
   return out;
 }
 
+/** code du référentiel à un caractère près (photo mal lue), s'il est unique */
+export function refNear(code: string): CatalogItem | undefined {
+  const t = key(code);
+  if (t.length < 7) return undefined;
+  let hit: RefRow | undefined;
+  for (const r of rows) {
+    const k = key(r[0]);
+    if (k.length !== t.length) continue;
+    let d = 0;
+    for (let i = 0; i < k.length && d < 2; i++) if (k[i] !== t[i]) d++;
+    if (d === 1) {
+      if (hit) return undefined;
+      hit = r;
+    }
+  }
+  return hit ? rowItem(hit) : undefined;
+}
+
 export const refMeta = () => meta;
 export const refRows = () => rows;
 

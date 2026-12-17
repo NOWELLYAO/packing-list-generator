@@ -876,7 +876,7 @@ export function generatePackingList(
   const addCase = (lineIdx: number, no: number) => casesByLine.set(lineIdx, [...(casesByLine.get(lineIdx) ?? []), no]);
   for (const p of pool) {
     const no = packages.length + 1;
-    packages.push({ no, type: p.type, length: p.l, width: p.w, height: p.h, volume: round(p.volume, 3), netWeight: round(p.net, 2), grossWeight: round(p.gross, 2), contents: [{ code: p.code, quantity: round(p.qty, 4) }], basis: p.basis });
+    packages.push({ no, type: p.type, length: p.l, width: p.w, height: p.h, volume: round(p.volume, 3), netWeight: Math.max(0.01, round(p.net, 2)), grossWeight: Math.max(0.01, round(p.gross, 2)), contents: [{ code: p.code, quantity: round(p.qty, 4) }], basis: p.basis });
     addCase(p.lineIdx, no);
   }
   for (const grp of groups) {

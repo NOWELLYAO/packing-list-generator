@@ -113,7 +113,8 @@ export function parseSapMaster(tables: ParsedTable[]): SapMasterResult | null {
         const vol = (L * W * H) / 1e6;
         const dens = gross / vol;
         const why =
-          Math.max(L, W, H) < 2 && gross > 1 ? 'dimensions de 1 mm'
+          gross <= 0.001 && vol > 0.0002 ? 'poids SAP non renseigné (0,001 kg)'
+          : Math.max(L, W, H) < 2 && gross > 1 ? 'dimensions de 1 mm'
           : dens > 3000 ? `${round1(gross)} kg dans ${round1(vol * 1000)} dm³`
           : vol > 0.03 && gross < (0.3 + vol * 8) * 0.5 ? `${gross} kg pour un colis de ${round1(vol * 1000)} dm³`
           : '';

@@ -46,3 +46,14 @@ describe('commande client et référentiel SAP', () => {
     await setRef(null);
   });
 });
+
+describe('commande client : code mal lu', () => {
+  it('retrouve un code du référentiel à un chiffre près', async () => {
+    const { extractOrder } = await import('../lib/orderImport');
+    const m = parseSapMaster([{ name: 's', rows: sheet }] as never)!;
+    await saveRefFromItems(m.items, 'test.xlsx');
+    const out = extractOrder([[['96122O15'.replace('O', '9') + ' CR32-5 1362,20 2724,40']]], []);
+    expect(out[0]).toMatchObject({ code: '96122015', match: 'approx', quantity: 2 });
+    await setRef(null);
+  });
+});
