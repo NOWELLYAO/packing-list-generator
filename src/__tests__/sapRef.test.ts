@@ -33,3 +33,16 @@ describe('référentiel SAP', () => {
     expect(refItem('96122015')).toBeUndefined();
   });
 });
+
+describe('commande client et référentiel SAP', () => {
+  it('reconnaît un code du référentiel et lit la quantité total ÷ prix', async () => {
+    const { extractOrder } = await import('../lib/orderImport');
+    const m = parseSapMaster([{ name: 's', rows: sheet }] as never)!;
+    await saveRefFromItems(m.items, 'test.xlsx');
+    const rows = [['1 96122015 CR32-5 A-F-A-E-HQQE 3x400/690 50 HZ 1362,20 2724.40 6-8 semaines Fiche']];
+    const out = extractOrder([rows], []);
+    expect(out).toHaveLength(1);
+    expect(out[0]).toMatchObject({ code: '96122015', quantity: 2, match: 'sap' });
+    await setRef(null);
+  });
+});

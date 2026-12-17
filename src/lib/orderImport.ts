@@ -2,6 +2,7 @@ import type { CatalogItem } from '../types';
 import { detectHeaderRow, detectMapping } from './detect';
 import { parseNumber } from './parseValues';
 import { modelKey } from './generate';
+import { refItem } from './sapRef';
 
 /**
  * Bon de commande client (Excel, PDF, photo) → lignes article + quantité.
@@ -13,7 +14,7 @@ export interface OrderLine {
   quantity: number;
   description: string;
   /** comment l'article a été reconnu */
-  match: 'code' | 'approx' | 'designation' | 'inconnu';
+  match: 'code' | 'approx' | 'designation' | 'sap' | 'inconnu';
   /** texte de la ligne d'origine, pour vérifier */
   raw: string;
 }
@@ -52,6 +53,13 @@ function guessQuantity(tokens: string[], codeIdx: number): number | null {
       if (intA && !intB) return a;
       if (intA && intB) return Math.min(a, b);
     }
+  }
+  // prix unitaire puis total en fin de ligne (« 50 HZ  1362,20  2724.40 ») : quantité = total ÷ prix
+  const decs = after.filter((t) => asNumber(t) !== null && /\d[.,]\d{2}$/.test(t)).map((t) => asNumber(t)!);
+  if (decs.length >= 2) {
+    const [p, tot] = decs.slice(-2);
+    const q = tot / p;
+    if (p > 0 && q >= 1 && Math.abs(q - Math.round(q)) < 0.001 && q < 100000) return Math.round(q);
   }
   // prix et total seuls : total ÷ prix entier
   for (let i = 0; i + 1 < nums.length; i++) {
@@ -139,6 +147,18 @@ export function extractOrder(tables: string[][][], catalog: CatalogItem[]): Orde
             item = byKey.get(near[0]);
             codeIdx = i;
             match = 'approx';
+          }
+        }
+      }
+      // 1 ter) code absent de la base mais présent dans le référentiel SAP
+      if (!item) {
+        for (let i = 0; i < tokens.length && !item; i++) {
+          if (!LOOKS_CODE.test(tokens[i].toUpperCase())) continue;
+          const r = refItem(tokens[i]);
+          if (r) {
+            item = r;
+            codeIdx = i;
+            match = 'sap';
           }
         }
       }
