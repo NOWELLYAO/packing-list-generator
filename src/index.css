@@ -758,3 +758,4 @@ label.check input[type='checkbox'] { flex: 0 0 auto; width: 1.25rem !important; 
 .hs-info-btn { width: 20px; height: 20px; border-radius: 50%; border: 1px solid var(--accent); background: transparent; color: var(--accent); font-size: 0.75rem; font-weight: 700; line-height: 1; padding: 0; cursor: pointer; }
 .hs-info-btn.on { background: var(--accent); color: #fff; }
 .hs-info { display: grid; gap: 0.25rem; margin-top: 0.35rem; padding: 0.5rem 0.65rem; border-radius: 8px; background: var(--surface-2, #f4f6f9); border: 1px solid var(--line); font-size: 0.82rem; }
+.sr-pack em.sr-sap { color: #fff; background: var(--accent); border-radius: 4px; padding: 0 4px; margin-left: 4px; font-size: 0.7rem; }

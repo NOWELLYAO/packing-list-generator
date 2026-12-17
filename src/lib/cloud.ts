@@ -183,3 +183,16 @@ export function deviceName(): string {
   const standalone = window.matchMedia?.('(display-mode: standalone)').matches ? ' (app)' : '';
   return os + standalone;
 }
+
+// ---------- référentiel SAP partagé ----------
+export async function pullRefMeta(code: string): Promise<{ count: number; updatedAt: number; source: string } | null> {
+  const r = await call('GET', code, '?refmeta=1');
+  return (r.data.meta as { count: number; updatedAt: number; source: string } | null) ?? null;
+}
+export async function pullRef(code: string): Promise<string | null> {
+  const r = await call('GET', code, '?ref=1');
+  return r.status === 404 ? null : String(r.data.data ?? '') || null;
+}
+export async function pushRef(code: string, packed: string | null, refMeta?: unknown): Promise<void> {
+  await call('PUT', code, '', packed === null ? { refClear: true } : { sapref: packed, refMeta });
+}

@@ -1,3 +1,4 @@
+import { refItem } from './sapRef';
 import type { CatalogItem, GenerateOptions, PackingList, PackVariant, PLLine, PLPackage, RequestLine } from '../types';
 import { norm } from './detect';
 import { round } from './parseValues';
@@ -175,8 +176,12 @@ export function findItem(catalog: CatalogItem[], code: string, pn: string): Cata
     const byCode = catalog.find((i) => k(i.code) === c) ?? catalog.find((i) => k(i.pn) === c);
     if (byCode) return byCode;
   }
-  if (p) return catalog.find((i) => k(i.pn) === p) ?? catalog.find((i) => k(i.code) === p);
-  return undefined;
+  if (p) {
+    const byPn = catalog.find((i) => k(i.pn) === p) ?? catalog.find((i) => k(i.code) === p);
+    if (byPn) return byPn;
+  }
+  // absent de la base : fiche du référentiel SAP, s'il est chargé
+  return refItem(code) ?? refItem(pn);
 }
 
 const PALLET_RE = /pal|euro|half|plywood|plate|skid/i;

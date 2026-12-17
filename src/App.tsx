@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { syncRefOnStart } from './lib/refSync';
 import type { CatalogItem, HistoryEntry, PendingChange, RequestLine, Settings } from './types';
 import { diffCatalog } from './lib/review';
 import { uid } from './lib/normalize';
@@ -133,6 +134,8 @@ export default function App() {
   }, []);
   const [updating, setUpdating] = useState(false);
   useEffect(() => installUpdateHandlers(() => setUpdateReady(true)), []);
+  // référentiel SAP : chargé de l'appareil, puis mis à jour depuis l'espace partagé
+  useEffect(() => void syncRefOnStart(), []);
 
   useEffect(() => {
     document.documentElement.style.setProperty('--accent', settings.accent || DEFAULT_ACCENT);

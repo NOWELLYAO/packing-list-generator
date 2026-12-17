@@ -23,7 +23,7 @@ export interface SapMasterResult {
 
 const sapCode = (v: string | undefined) => {
   const s = (v ?? '').trim();
-  return /^\d{7}$/.test(s) ? '0' + s : s;
+  return /^\d{6,7}$/.test(s) ? s.padStart(8, '0') : s;
 };
 
 const descItem = (code: string, desc: string): CatalogItem =>
@@ -31,7 +31,7 @@ const descItem = (code: string, desc: string): CatalogItem =>
 
 const round1 = (n: number) => Math.round(n * 10) / 10;
 /** facteur vers m³ */
-const VOL_UNIT: Record<string, number> = { M3: 1, CDM: 0.001, DM3: 0.001, L: 0.001, CCM: 1e-6, CM3: 1e-6, MMQ: 1e-9, MM3: 1e-9, HL: 0.1, FT3: 0.0283168, GLL: 0.0037854, GAL: 0.0037854 };
+const VOL_UNIT: Record<string, number> = { M3: 1, CDM: 0.001, DM3: 0.001, L: 0.001, CCM: 1e-6, CM3: 1e-6, MMQ: 1e-9, MM3: 1e-9, HL: 0.1, FT3: 0.0283168, CFT: 0.0283168, GL: 0.0037854, QT: 0.000946, GLL: 0.0037854, GAL: 0.0037854 };
 
 function num(s: string | undefined): number {
   if (s === undefined || s.trim() === '') return 0;
@@ -85,7 +85,7 @@ export function parseSapMaster(tables: ParsedTable[]): SapMasterResult | null {
         const aun = c.aun >= 0 ? (r[c.aun] ?? '').trim().toUpperCase() : '';
         if (aun === 'PL' || /layer|couche/i.test(r.join(' '))) continue; // une couche de palette n'est pas un colis
         const du = c.dunit >= 0 ? (r[c.dunit] ?? '').trim().toUpperCase() : 'MM';
-        const k = du === 'CM' ? 1 : du === 'M' ? 100 : du === 'DM' ? 10 : 0.1;
+        const k = du === 'CM' ? 1 : du === 'M' ? 100 : du === 'DM' ? 10 : du === '"' || du === 'IN' || du === 'INCH' ? 2.54 : du === 'FT' ? 30.48 : 0.1;
         let [L, W, H] = [num(r[c.len]), num(r[c.wid]), num(r[c.hei])].map((x) => x * k);
         // volume SAP (unité propre) : sert à repérer une unité de dimensions mal saisie (MM au lieu de CM…)
         const vs = c.vol >= 0 ? num(r[c.vol]) * (VOL_UNIT[(c.vunit >= 0 ? r[c.vunit] ?? '' : 'CDM').trim().toUpperCase()] ?? 0) : 0;

@@ -327,6 +327,15 @@ export async function handle(req: Req, env: Record<string, string | undefined>, 
     if (auth && !me) return { status: 401, body: { error: 'login' } };
 
     if (req.method === 'GET') {
+      // référentiel SAP (extrait complet, compressé) : partagé par tout l'espace
+      if (one(q.refmeta)) {
+        const [m] = await redis(cfg, fetcher, [['GET', `${key}:sapref:meta`]]);
+        return { status: 200, body: { meta: m ? JSON.parse(m as string) : null } };
+      }
+      if (one(q.ref)) {
+        const [m, d] = await redis(cfg, fetcher, [['GET', `${key}:sapref:meta`], ['GET', `${key}:sapref`]]);
+        return d ? { status: 200, body: { meta: JSON.parse(m as string), data: d } } : { status: 404, body: { error: 'not_found' } };
+      }
       if (one(q.versions)) {
         const [list] = await redis(cfg, fetcher, [['LRANGE', `${key}:versions`, 0, VERSIONS - 1]]);
         return { status: 200, body: { versions: ((list as string[]) ?? []).map((s, i) => ({ index: i, ...summary(JSON.parse(s) as CloudDoc) })) } };
@@ -341,7 +350,18 @@ export async function handle(req: Req, env: Record<string, string | undefined>, 
     }
 
     if (req.method === 'PUT') {
-      const body = (typeof req.body === 'string' ? JSON.parse(req.body) : req.body) as { doc?: CloudDoc; base?: number; force?: boolean };
+      const body = (typeof req.body === 'string' ? JSON.parse(req.body) : req.body) as { doc?: CloudDoc; base?: number; force?: boolean; sapref?: string; refMeta?: unknown; refClear?: boolean };
+      if (body?.sapref !== undefined || body?.refClear) {
+        // seuls l'administration et les comptes autorisés à importer remplacent le référentiel
+        if (me && !me.p.includes('users') && !me.p.includes('import')) return { status: 403, body: { error: 'forbidden' } };
+        if (body.refClear) {
+          await redis(cfg, fetcher, [['DEL', `${key}:sapref`, `${key}:sapref:meta`]]);
+          return { status: 200, body: { ok: true } };
+        }
+        if (typeof body.sapref !== 'string' || body.sapref.length > 4_000_000) return { status: 400, body: { error: 'bad_ref' } };
+        await redis(cfg, fetcher, [['SET', `${key}:sapref`, body.sapref], ['SET', `${key}:sapref:meta`, JSON.stringify(body.refMeta ?? {})]]);
+        return { status: 200, body: { ok: true } };
+      }
       const doc = body?.doc;
       if (!doc || !Array.isArray(doc.catalog) || typeof doc.updatedAt !== 'number') return { status: 400, body: { error: 'bad_doc' } };
       const [curRaw] = await redis(cfg, fetcher, [['GET', key]]);

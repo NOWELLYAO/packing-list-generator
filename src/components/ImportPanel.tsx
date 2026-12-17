@@ -5,10 +5,16 @@ import { detectHeaderRow, detectMapping, FIELD_LABELS, FIELD_ORDER, norm } from 
 import { readAnyFile } from '../lib/readFiles';
 import { bestObservations, sapToCatalog } from '../lib/sapPackingList';
 import { parseSapMaster } from '../lib/sapMaster';
+import { saveRefFromItems, setRef, useSapRef } from '../lib/sapRef';
+import { publishRef } from '../lib/refSync';
+import { useCan } from '../lib/access';
 import { blindTest, type AccuracyRecord } from '../lib/realCheck';
 import AccuracyCard from './AccuracyCard';
 import InfoTip from './InfoTip';
 import { normalizeRows } from '../lib/normalize';
+
+/** au-delà, un fichier de fiches SAP devient le référentiel au lieu d'entrer dans la base */
+const REF_MIN = 3000;
 
 interface Props {
   onImport: (items: CatalogItem[], fileName: string) => { added: number; updated: number };
@@ -68,6 +74,8 @@ export default function ImportPanel({ onImport, getCatalog, onAccuracy, onRetag 
   const [dragOver, setDragOver] = useState(false);
   // fiches SAP : n'ajouter que les articles absents (les existants ne reçoivent que la désignation SAP)
   const [sapOnlyNew, setSapOnlyNew] = useState(false);
+  const refInfo = useSapRef();
+  const can = useCan();
   const onlyNewRef = useRef(false);
 
   const openFile = async (file: File) => {
@@ -108,6 +116,25 @@ export default function ImportPanel({ onImport, getCatalog, onAccuracy, onRetag 
           const r = onImport(master.designations, file.name);
           const unknown = master.designations.length - r.updated;
           setLog((l) => [{ text: `✅ ${file.name} (désignations SAP) : ${r.updated} désignation(s) mise(s) à jour${unknown > 0 ? `, ${unknown} déjà à jour ou article absent de la base` : ''}` }, ...l]);
+          next();
+          return;
+        }
+        // extrait SAP complet (des milliers d'articles) : gardé comme référentiel, hors de la base
+        if (master.items.length > REF_MIN) {
+          const meta = await saveRefFromItems(master.items, file.name);
+          // les articles de la base présents dans l'extrait reprennent la désignation SAP (emballage conservé)
+          const inRef = new Map(master.items.map((i) => [norm(i.code), i.description]));
+          const desig = getCatalog()
+            .filter((c) => inRef.get(norm(c.code)) || inRef.get(norm(c.pn)))
+            .map((c) => ({ id: c.id, code: c.code, pn: c.pn, description: (inRef.get(norm(c.code)) || inRef.get(norm(c.pn)))!, descSap: true, descOnly: true, variants: [] }) as unknown as CatalogItem);
+          const r = desig.length ? onImport(desig, file.name) : { updated: 0 };
+          const shared = await publishRef();
+          setLog((l) => [
+            {
+              text: `✅ ${file.name} : référentiel SAP enregistré, ${meta.count.toLocaleString('fr-FR')} articles. Ils sont proposés à la recherche et utilisés pour générer les PL ; la base reste prioritaire. ${r.updated} désignation(s) de la base mise(s) à jour.${master.rejected.length ? ` ⚠️ ${master.rejected.length} ligne(s) aux valeurs SAP impossibles écartée(s).` : ''}${master.skipped.length ? ` ${master.skipped.length} ligne(s) sans dimensions ou sans poids ignorée(s).` : ''}${shared === 'error' ? ' ⚠️ Partage avec l’espace impossible pour le moment (enregistré sur cet appareil).' : shared === 'ok' ? ' Partagé avec tous les utilisateurs de l’espace.' : ''}`,
+            },
+            ...l,
+          ]);
           next();
           return;
         }
@@ -237,6 +264,23 @@ export default function ImportPanel({ onImport, getCatalog, onAccuracy, onRetag 
         ajouter uniquement les articles absents de la base (les articles existants gardent leur emballage et reçoivent la
         désignation SAP)
       </label>
+
+      {refInfo && (
+        <p className="hint">
+          📚 Référentiel SAP : <b>{refInfo.count.toLocaleString('fr-FR')} articles</b> ({refInfo.source}, {new Date(refInfo.updatedAt).toLocaleDateString('fr-FR')}). Ils
+          apparaissent dans la recherche avec la mention « SAP ».{' '}
+          {can('import') && (
+            <button
+              className="link-btn"
+              onClick={() => {
+                void setRef(null).then(publishRef);
+              }}
+            >
+              Supprimer le référentiel
+            </button>
+          )}
+        </p>
+      )}
 
       {busy && <p className="busy">⏳ {busy}</p>}
       {queueCount > 0 && <p className="muted">{queueCount} fichier(s) en attente</p>}

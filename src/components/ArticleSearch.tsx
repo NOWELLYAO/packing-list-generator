@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from 'react';
 import type { CatalogItem } from '../types';
 import { norm } from '../lib/detect';
 import { packLabel, useLang } from '../lib/i18n';
+import { isRefItem, refCandidates, useSapRef } from '../lib/sapRef';
 
 interface Props {
   catalog: CatalogItem[];
@@ -57,6 +58,15 @@ function score(item: CatalogItem, q: string, tokens: string[]): number {
 export function searchCatalog(catalog: CatalogItem[], q: string, limit = 8): CatalogItem[] {
   const tokens = norm(q).split(' ').filter(Boolean);
   if (!tokens.length) return [];
+  const local = rank(catalog, q, tokens, limit);
+  if (local.length >= limit) return local;
+  // complété par le référentiel SAP (articles pas encore dans la base)
+  const known = new Set(catalog.flatMap((c) => [compact(c.code), compact(c.pn)]));
+  const ref = rank(refCandidates(q).filter((r) => !known.has(compact(r.code))), q, norm(q).split(' ').filter(Boolean), limit - local.length);
+  return [...local, ...ref];
+}
+
+function rank(catalog: CatalogItem[], q: string, tokens: string[], limit: number): CatalogItem[] {
   return catalog
     .map((it) => ({ it, s: score(it, q, tokens) }))
     .filter((r) => r.s > 0)
@@ -72,7 +82,8 @@ export default function ArticleSearch({ catalog, onPick, onPickUnknown }: Props)
   const inputRef = useRef<HTMLInputElement>(null);
   const lang = useLang();
 
-  const results = useMemo(() => searchCatalog(catalog, q), [catalog, q]);
+  const ref = useSapRef();
+  const results = useMemo(() => searchCatalog(catalog, q), [catalog, q, ref]);
 
   const pick = (it: CatalogItem | null) => {
     if (it) onPick(it);
@@ -142,6 +153,7 @@ export default function ArticleSearch({ catalog, onPick, onPickUnknown }: Props)
               <span className="sr-pack">
                 {it.qtyPerPackage} / {packLabel(it.packageType, lang)}
                 {(it.variants?.length ?? 0) > 1 && <em> +{(it.variants?.length ?? 1) - 1}</em>}
+                {isRefItem(it) && <em className="sr-sap" title="Fiche du référentiel SAP (pas encore dans la base)"> SAP</em>}
               </span>
             </li>
           ))}
